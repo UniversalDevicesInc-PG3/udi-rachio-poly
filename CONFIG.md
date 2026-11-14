@@ -6,6 +6,7 @@
   * This feature is only available on eisy and polisy using PG3x.
   * PG3 remote access must be configured and active. To configure this, login to [My ISY](https://my.isy.io), and under your ISY, use: Select tools | PG3 | Remote Connection
   * Make sure Remote access is active.
+  * The plugin registers with the portal for webhooks on every startup. If events never arrive, confirm remote access is active and the plugin log contains `Webhook start`.
   * If events are not sent to your nodeserver, make sure you are running the latest version, and proceed with a reconfiguration of remote access.
   * Please note that configuring remote access will reboot your eisy/polisy.
 

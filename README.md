@@ -10,7 +10,7 @@ This node server currently implements the Person, Device, and Zone leaves of the
 # Installation Instructions:
 1. Backup ISY (just in case)
 1. Install from Polyglot Store
-1. Set [Configuration](POLYGLOT_CONFIG.md) params
+1. Set [Configuration](CONFIG.md) params
 
 ## Upgrading from 4.x
 
@@ -25,14 +25,16 @@ This node server currently implements the Person, Device, and Zone leaves of the
 1. Click the "Reinstall here?" button
 
 ## Polyglot Custom Configuration Parameters
-See [Configuration](POLYGLOT_CONFIG.md)
+See [Configuration](CONFIG.md)
 
 ## Issues
 
 All issues are in [Github Rachio Issues](https://github.com/UniversalDevicesInc-PG3/udi-rachio-poly/issues) or you can report them on the [UDI Rachio Subforum](https://forum.universal-devices.com/forum/354-rachio/)
 
 ## Version History:
-IMPORTANT: You must enable PG3 remote access as detailed in [Configuration](POLYGLOT_CONFIG.md)
+IMPORTANT: You must enable PG3 remote access as detailed in [Configuration](CONFIG.md)
+* 5.0.5:
+  * Register portal webhooks on every startup so events work on eisy-ui
 * 5.0.4:
   * Fix bug causing webhooks not to work in some random cases
   * Fixes to error messages

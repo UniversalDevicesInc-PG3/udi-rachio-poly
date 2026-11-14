@@ -45,6 +45,10 @@ class Controller(Node):
         polyglot.subscribe(polyglot.CUSTOMPARAMS, self.handler_customparams)
         polyglot.subscribe(polyglot.POLL, self.poll)
         polyglot.subscribe(polyglot.WEBHOOK, self.handler_webhook)
+        # Portal clears the registration when the plugin stops, so this
+        # must run on every startup. A PG3 install can keep delivering
+        # events from an older registration; a new eisy-ui store will not.
+        polyglot.webhookStart({"name": "Rachio"})
         polyglot.subscribe(polyglot.CUSTOMNS, self.handler_customns)
         polyglot.subscribe(polyglot.NSINFO, self.handler_nsinfo)
         polyglot.subscribe(polyglot.ISY, self.handler_isy)

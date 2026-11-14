@@ -10,10 +10,10 @@ from nodes import VERSION,Controller
 
 if __name__ == "__main__":
     try:
-        polyglot = Interface([])
+        polyglot = Interface([], {"enableWebhook": True})
         polyglot.start(VERSION)
         polyglot.updateProfile()
-        polyglot.setCustomParamsDoc()
+        polyglot.setCustomParamsDoc(polyglot.getMarkDownData("CONFIG.md"))
         control = Controller(polyglot, 'controller', 'controller', 'Ranchio')
         polyglot.runForever()
     except (KeyboardInterrupt, SystemExit):
