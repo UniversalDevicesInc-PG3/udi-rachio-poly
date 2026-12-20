@@ -33,6 +33,9 @@ All issues are in [Github Rachio Issues](https://github.com/UniversalDevicesInc-
 
 ## Version History:
 IMPORTANT: You must enable PG3 remote access as detailed in [Configuration](CONFIG.md)
+* 5.0.6:
+  * Keep zones 10–16 when a schedule would use the same node address
+  * Keep the last good controller data when a Rachio response is invalid
 * 5.0.5:
   * Register portal webhooks on every startup so events work on eisy-ui
 * 5.0.4:

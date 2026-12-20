@@ -45,7 +45,7 @@ class RachioZone(Node):
             self.currentSchedule = self.device.getCurrentSchedule(force=queryAPI)
 
         except Exception as ex:
-            LOGGER.error(' Error retrieving zone info for "%s"', self.name, str(ex))
+            LOGGER.error('Error retrieving zone info for "%s": %s', self.name, str(ex))
             return False
             
         # ST -> Status (whether Rachio zone is running a schedule or not)

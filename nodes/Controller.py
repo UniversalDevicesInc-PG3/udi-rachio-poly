@@ -428,6 +428,10 @@ class Controller(Node):
         #If node is not already in ISY, add the node.  Otherwise, queue it for addition and start the interval timer.  Added version 2.2.0
         try:
             LOGGER.debug('Request received to add node: %s (%s)', node.name, node.address)
+            if node.address in self.nodeQueue:
+                LOGGER.error('Node address %s is already queued for %s; not replacing it with %s',
+                             node.address, self.nodeQueue[node.address].name, node.name)
+                return
             self.nodeQueue[node.address] = node
             self._startNodeAdditionDelayTimer()
         except Exception as ex:

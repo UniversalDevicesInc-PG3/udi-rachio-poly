@@ -1,8 +1,12 @@
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from nodes import RachioZone,RachioSchedule,RachioFlexSchedule
+from .addresses import zone_address, schedule_address
 from udi_interface import Node,LOGGER
 import time
+
+DEVICE_REFRESH_SECS = 3600
+DEVICE_RETRY_SECS = 60
 
 class RachioController(Node):
     def __init__(self, polyglot, primary, address, name, device, parent):
@@ -34,51 +38,109 @@ class RachioController(Node):
         self.update_info(force=True,queryAPI=True)
         self.discoverComplete = self.discover()
 
+    def _db_node(self, address):
+        try:
+            rows = self.poly.getNodesFromDb([address])
+        except Exception as ex:
+            LOGGER.error('Unable to read saved node %s: %s', address, str(ex))
+            return None
+        if isinstance(rows, list):
+            for row in rows:
+                if isinstance(row, dict) and row.get('address') == address:
+                    return row
+        return None
+
+    def _drop_wrong_node(self, address, expected_def, expected_cls):
+        """Remove a saved node that is occupying this address with the wrong type."""
+        node = self.poly.getNode(address)
+        if node is not None and not isinstance(node, expected_cls):
+            LOGGER.warning('Removing %s at %s so a %s node can use that address',
+                           type(node).__name__, address, expected_def)
+            self.poly.delNode(address)
+            return
+        saved = self._db_node(address)
+        if node is None and saved is not None:
+            node_def = saved.get('nodeDefId')
+            if node_def and node_def != expected_def:
+                LOGGER.warning('Removing saved %s node at %s so a %s node can use that address',
+                               node_def, address, expected_def)
+                self.poly.delNode(address)
+
+    def _retry_later(self, attr):
+        # Keep the last good cache, and try the API again in DEVICE_RETRY_SECS
+        # instead of on every child-node update.
+        setattr(self, attr, datetime.now() - timedelta(seconds=DEVICE_REFRESH_SECS - DEVICE_RETRY_SECS))
+
+    def _response_body(self, response):
+        if not isinstance(response, (list, tuple)) or len(response) < 2:
+            return None, None
+        headers = response[0] if isinstance(response[0], dict) else {}
+        try:
+            status = int(headers.get('status'))
+        except (TypeError, ValueError):
+            status = None
+        return status, response[1]
+
     def discover(self, command=None):
         _success = True
         LOGGER.info('Discovering nodes on Rachio Controller %s (%s)', self.name, self.address)
+        used = set()
         try:
             _zones = self.device['zones']
             LOGGER.info('%i Rachio zones found on "%s" controller. Adding to ISY', len(_zones), self.name)
             for z in _zones:
-                _zone_id = str(z['id'])
                 _zone_num = str(z['zoneNumber'])
-                _zone_addr = self.address + _zone_num #construct address for this zone (mac address of controller appended with zone number) because ISY limit is 14 characters
+                _zone_addr = zone_address(self.address, _zone_num)
                 _zone_name = str(z['name'])
+                used.add(_zone_addr)
+                self._drop_wrong_node(_zone_addr, 'rachio_zone', RachioZone)
                 if not self.poly.getNode(_zone_addr):
-                    #LOGGER.info('Adding new Rachio Zone to %s Controller, %s(%s)', self.name, _zone_name, _zone_addr)
-                    self.parent.addNodeQueue(RachioZone(self.poly, self.address, _zone_addr, _zone_name, z, self.device_id, self, self.parent)) #v2.2.0, updated to add node to queue, rather that adding to ISY immediately
+                    self.parent.addNodeQueue(RachioZone(self.poly, self.address, _zone_addr, _zone_name, z, self.device_id, self, self.parent))
         except Exception as ex:
             _success = False
             LOGGER.error('Error discovering and adding Zones on Rachio Controller %s (%s): %s',
                          self.name, self.address, str(ex), exc_info=True)
         
         try:
-            _schedules = self.device['scheduleRules']
+            _schedules = sorted(self.device['scheduleRules'], key=lambda s: str(s['id']))
             LOGGER.info('%i Rachio schedules found on "%s" controller. Adding to ISY',
                         len(_schedules), self.name)
             for s in _schedules:
                 _sched_id = str(s['id'])
-                _sched_addr = self.address + _sched_id[-2:] #construct address for this schedule (mac address of controller appended with last 2 characters of schedule unique id) because ISY limit is 14 characters
+                _old_addr = self.address + _sched_id[-2:]
+                _sched_addr = schedule_address(self.address, _sched_id, used)
                 _sched_name = str(s['name'])
+                if _sched_addr != _old_addr:
+                    LOGGER.warning('Schedule %s moved from %s to %s to avoid an address collision',
+                                   _sched_name, _old_addr, _sched_addr)
+                    saved = self._db_node(_old_addr)
+                    if saved is not None and saved.get('nodeDefId') in ('rachio_schedule', 'rachio_flexschedule'):
+                        self.poly.delNode(_old_addr)
+                self._drop_wrong_node(_sched_addr, 'rachio_schedule', RachioSchedule)
                 if not self.poly.getNode(_sched_addr):
-                    #LOGGER.info('Adding new Rachio Schedule to %s Controller, %s(%s)', self.name, _sched_name, _sched_addr)
-                    self.parent.addNodeQueue(RachioSchedule(self.poly, self.address, _sched_addr, _sched_name, s, self.device_id, self, self.parent)) #v2.2.0, updated to add node to queue, rather that adding to ISY immediately
+                    self.parent.addNodeQueue(RachioSchedule(self.poly, self.address, _sched_addr, _sched_name, s, self.device_id, self, self.parent))
         except Exception as ex:
             _success = False
             LOGGER.error('Error discovering and adding Schedules on Rachio Controller %s (%s): %s',
                          self.name, self.address, str(ex), exc_info=True)
 
         try:
-            _flex_schedules = self.device['flexScheduleRules']
+            _flex_schedules = sorted(self.device['flexScheduleRules'], key=lambda s: str(s['id']))
             LOGGER.info('%i Rachio Flex schedules found on "%s" controller. Adding to ISY', len(_flex_schedules), self.name)
             for f in _flex_schedules:
                 _flex_sched_id = str(f['id'])
-                _flex_sched_addr = self.address + _flex_sched_id[-2:] #construct address for this schedule (mac address of controller appended with last 2 characters of schedule unique id) because ISY limit is 14 characters
+                _old_addr = self.address + _flex_sched_id[-2:]
+                _flex_sched_addr = schedule_address(self.address, _flex_sched_id, used)
                 _flex_sched_name = str(f['name'])
+                if _flex_sched_addr != _old_addr:
+                    LOGGER.warning('Flex schedule %s moved from %s to %s to avoid an address collision',
+                                   _flex_sched_name, _old_addr, _flex_sched_addr)
+                    saved = self._db_node(_old_addr)
+                    if saved is not None and saved.get('nodeDefId') in ('rachio_schedule', 'rachio_flexschedule'):
+                        self.poly.delNode(_old_addr)
+                self._drop_wrong_node(_flex_sched_addr, 'rachio_flexschedule', RachioFlexSchedule)
                 if not self.poly.getNode(_flex_sched_addr):
-                    #LOGGER.info('Adding new Rachio Flex Schedule to %s Controller, %s(%s)',self.name, _flex_sched_name, _flex_sched_addr)
-                    self.parent.addNodeQueue(RachioFlexSchedule(self.poly, self.address, _flex_sched_addr, _flex_sched_name, f, self.device_id, self, self.parent)) #v2.2.0, updated to add node to queue, rather that adding to ISY immediately
+                    self.parent.addNodeQueue(RachioFlexSchedule(self.poly, self.address, _flex_sched_addr, _flex_sched_name, f, self.device_id, self, self.parent))
         except Exception as ex:
             _success = False
             LOGGER.error('Error discovering and adding Flex Schedules on Rachio Controller %s (%s): %s',
@@ -90,28 +152,47 @@ class RachioController(Node):
         try:
             #Get latest device info and populate drivers
             _secSinceDeviceUpdate = (datetime.now() - self.lastDeviceUpdateTime).total_seconds()
-            if (_secSinceDeviceUpdate > 5 and force and self.discoverComplete) or _secSinceDeviceUpdate > 3600:
+            if (_secSinceDeviceUpdate > 5 and force and self.discoverComplete) or _secSinceDeviceUpdate > DEVICE_REFRESH_SECS:
                 _device = self.parent.r_api.device.get(self.device_id)
-                self.device = _device[1]
+                status, body = self._response_body(_device)
+                if status != 200 or not isinstance(body, dict) or 'zones' not in body or 'scheduleRules' not in body or 'status' not in body or 'on' not in body:
+                    LOGGER.error('Ignoring invalid device response for %s Rachio Controller (status %s)',
+                                 self.name, str(status))
+                    self._retry_later('lastDeviceUpdateTime')
+                    return self.device
+                self.device = body
                 self.lastDeviceUpdateTime = datetime.now()
-                LOGGER.debug('Obtained Device Info for %s, %s/%s API requests remaining until %s', str(self.device_id), str(_device[0]['x-ratelimit-remaining']), str(_device[0]['x-ratelimit-limit']),str(_device[0]['x-ratelimit-reset']))
+                LOGGER.debug('Obtained Device Info for %s, %s/%s API requests remaining until %s', str(self.device_id), str(_device[0].get('x-ratelimit-remaining')), str(_device[0].get('x-ratelimit-limit')), str(_device[0].get('x-ratelimit-reset')))
                             
         except Exception as ex:
             LOGGER.error('Connection Error on %s Rachio Controller API Request. This could mean an issue with internet connectivity or Rachio servers, normally safe to ignore. %s',
                          self.name, str(ex), exc_info=True)
+            self._retry_later('lastDeviceUpdateTime')
         return self.device
             
     def getCurrentSchedule(self, force=False):
         try:
             _secSinceSchedUpdate = (datetime.now() - self.lastSchedUpdateTime).total_seconds()
-            if (_secSinceSchedUpdate > 5 and force and self.discoverComplete) or _secSinceSchedUpdate > 3600:
+            if (_secSinceSchedUpdate > 5 and force and self.discoverComplete) or _secSinceSchedUpdate > DEVICE_REFRESH_SECS:
                 _sched = self.parent.r_api.device.current_schedule(self.device_id)
-                self.currentSchedule = _sched[1]
+                status, body = self._response_body(_sched)
+                if status != 200 or not isinstance(body, (dict, list)):
+                    LOGGER.error('Ignoring invalid current-schedule response for %s Rachio Controller (status %s)',
+                                 self.name, str(status))
+                    self._retry_later('lastSchedUpdateTime')
+                    return self.currentSchedule
+                if isinstance(body, dict) and 'error' in body and 'status' not in body and 'zoneId' not in body:
+                    LOGGER.error('Ignoring current-schedule error for %s Rachio Controller: %s',
+                                 self.name, str(body))
+                    self._retry_later('lastSchedUpdateTime')
+                    return self.currentSchedule
+                self.currentSchedule = body
                 self.lastSchedUpdateTime = datetime.now()
-                LOGGER.debug('Obtained Device Schedule for %s, %s/%s API requests remaining until %s', str(self.device_id), str(_sched[0]['x-ratelimit-remaining']), str(_sched[0]['x-ratelimit-limit']),str(_sched[0]['x-ratelimit-reset']))
+                LOGGER.debug('Obtained Device Schedule for %s, %s/%s API requests remaining until %s', str(self.device_id), str(_sched[0].get('x-ratelimit-remaining')), str(_sched[0].get('x-ratelimit-limit')), str(_sched[0].get('x-ratelimit-reset')))
         except Exception as ex:
             LOGGER.error('Connection Error on %s Rachio Controller current schedule API Request. This could mean an issue with internet connectivity or Rachio servers, normally safe to ignore. %s',
                          self.name, str(ex), exc_info=True)
+            self._retry_later('lastSchedUpdateTime')
             return False
         return self.currentSchedule
 

@@ -10,6 +10,8 @@
   * If events are not sent to your nodeserver, make sure you are running the latest version, and proceed with a reconfiguration of remote access.
   * Please note that configuring remote access will reboot your eisy/polisy.
 
-Any Rachio units associated with the specified API key should now show up in the ISY, hit "Query" if the status fields are empty.  
+Any Rachio units associated with the specified API key should now show up in the ISY, hit "Query" if the status fields are empty.
+
+On a controller with zones 10–16, a schedule can no longer take that zone's node. After upgrading, restart the node server or run Discover. The missing zone is added, and the schedule that had been using that address is added as a new node. Update programs that used the old schedule node.  
 
 Additional notes available on the [github page](https://github.com/UniversalDevicesInc-PG3/udi-rachio-poly/blob/master/README.md)
